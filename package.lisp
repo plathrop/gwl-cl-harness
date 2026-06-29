@@ -1,4 +1,5 @@
 ;;;; package.lisp
 
 (defpackage #:gwl-cl-harness
-  (:use #:cl))
+  (:use #:cl)
+  (:local-nicknames (#:jzon #:com.inuoe.jzon)))
