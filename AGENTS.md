@@ -77,9 +77,32 @@ An agent is fundamentally a loop:
 - Error/retry with CL conditions
 - System prompt management
 
+## Running Tests
+
+Tests live in the `#:gwl-cl-harness/tests` ASDF system and use FiveAM.
+
+From the shell:
+
+```console
+qlot exec ros run -- --eval '(asdf:test-system :gwl-cl-harness/tests)' --quit
+```
+
+Or with the shorter delegation through the main system:
+
+```console
+qlot exec ros run -- --eval '(asdf:test-system :gwl-cl-harness)' --quit
+```
+
+From a running REPL:
+
+```lisp
+(asdf:test-system 'gwl-cl-harness/tests)
+```
+
 ## Status
 
 - [x] Project skeleton (ASDF system, package, qlot)
+- [x] Test harness wired (FiveAM + ASDF test-op)
 - [ ] Layer 0: single-shot API call
 - [ ] Layer 1: conversation threading + tool dispatch + agent loop
 - [ ] Layer 2: interactive REPL
