@@ -3,9 +3,14 @@
 (defpackage #:gwl-cl-harness
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
-  (:export #:make-message
-           #:build-request
-           #:extract-content
-           #:chat
-           #:*model*
-           #:*chat-request-function*))
+  (:export
+   #:api-key
+   #:*chat-request-function*
+   #:*model*
+   #:build-request
+   #:chat
+   #:make-message
+   #:response-choices
+   #:response-id
+   #:response-message
+   #:send-request))

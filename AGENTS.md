@@ -77,6 +77,49 @@ An agent is fundamentally a loop:
 - Error/retry with CL conditions
 - System prompt management
 
+## Development Setup
+
+### Loading the project
+
+`dev.lisp` provides a `dev:load-project` helper that wraps
+`asdf:load-system` in a `handler-bind` to muffle SBCL redefinition
+warnings.  Dexador depends on a versioned UIOP which may be newer
+than SBCL's bundled copy; ASDF upgrades UIOP in-place (safe, by
+design) but SBCL warns on every redefined function.
+
+From Sly:
+
+```lisp
+(load "dev.lisp")
+(dev:load-project)
+```
+
+### Emacs / Sly configuration
+
+Sly is configured to use qlot via a custom `sly-lisp-implementations`
+entry.  **Do not** use `sly-quicklisp` -- it conflicts with qlot's
+own Quicklisp/ASDF setup and causes duplicate UIOP loads.
+
+```elisp
+(use-package sly
+  :config
+  (add-to-list 'sly-lisp-implementations '(qlot ("qlot" "exec" "sbcl"))))
+```
+
+### .sbclrc
+
+The system-wide `~/.sbclrc` guards Quicklisp loading so it is skipped
+under qlot (which manages its own Quicklisp environment):
+
+```lisp
+#-quicklisp
+(unless (sb-ext:posix-getenv "QLOT_HOME")
+  (let ((quicklisp-init (merge-pathnames "quicklisp/setup.lisp"
+                                         (user-homedir-pathname))))
+    (when (probe-file quicklisp-init)
+      (load quicklisp-init))))
+```
+
 ## Running Tests
 
 Tests live in the `#:gwl-cl-harness/tests` ASDF system and use FiveAM.
@@ -93,6 +136,14 @@ Or with the shorter delegation through the main system:
 qlot exec ros run -- --eval '(asdf:test-system :gwl-cl-harness)' --quit
 ```
 
+For concise CI-style output (no SBCL/ASDF chatter, no debugger on failure):
+
+```console
+./bin/run-tests
+```
+
+`./bin/run-tests` exits with `0` on success and `1` on failure.
+
 From a running REPL:
 
 ```lisp
@@ -103,9 +154,25 @@ From a running REPL:
 
 - [x] Project skeleton (ASDF system, package, qlot)
 - [x] Test harness wired (FiveAM + ASDF test-op)
-- [ ] Layer 0: single-shot API call
+- [x] Layer 0: single-shot API call
 - [ ] Layer 1: conversation threading + tool dispatch + agent loop
 - [ ] Layer 2: interactive REPL
+
+## CL Gotchas / Notes
+
+- **`#'function` vs `'symbol` for indirection variables**: `#'foo`
+  resolves at load time and errors if `foo` isn't yet defined.
+  Use `'foo` (the symbol) for variables like `*chat-request-function*`
+  so the lookup happens at call time via `funcall`.
+- **`defconstant` with non-EQL values**: `defconstant` requires the
+  new value to be `eql` to the old on re-evaluation.  Lists and
+  strings fail this.  Use `defparameter` with `+plus-convention+`
+  naming for compound "constants".
+- **UIOP redefinition warnings**: Dexador depends on
+  `(:version "uiop" "3.1.1")`.  When qlot's Quicklisp dist has a
+  newer UIOP than SBCL's bundled copy, ASDF upgrades UIOP in-place,
+  producing hundreds of harmless warnings.  `dev.lisp` wraps
+  `load-system` in a `handler-bind` to muffle these.
 
 ## Open Questions
 
