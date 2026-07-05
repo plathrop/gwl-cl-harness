@@ -32,12 +32,12 @@ dispatch loop) slot in without rewriting it.
 
 ## 3. Public interface
 
-One entry point: `chat-repl`.
+One entry point: `start-chat`.
 
 ```lisp
-(chat-repl)                         ; enter the REPL loop; returns on
+(start-chat)                       ; enter the REPL loop; returns on
                                     ;   /quit or EOF
-(chat-repl :prompt "you> ")         ; optional, customize the user
+(start-chat :prompt "you> ")       ; optional, customize the user
                                     ;   prompt string
 ```
 
@@ -139,7 +139,7 @@ Four pieces, all small:
 | **`send-prompt`** | The backend boundary. Takes a prompt string (for #1; a conversation in #2), returns the assistant **message hash table**. The wire envelope (request JSON, response JSON, HTTP, auth) is private to this function and never crosses the boundary. This is a refactor of the existing `chat` — see below. |
 | **`message-role` / `message-content`** | Thin accessors over a message hash table. Named home for the "malformed message" validation currently inline in `chat`. |
 | **`render-message`** | message hash table + author label → formatted string. The extension point (§5). Takes a *message*, not a response — so it can later render `tool` and image-mutation messages that are constructed in-image, not returned by the API. |
-| **`chat-repl` (the loop)** | `read-line` + command dispatch + call `send-prompt` + call `render-message`. |
+| **`start-chat` (the loop)** | `read-line` + command dispatch + call `send-prompt` + call `render-message`. |
 
 ### The `chat` refactor (important)
 
@@ -189,7 +189,7 @@ This is where `docs/VISION.md`'s "image robustness" commitment starts
 biting. The REPL must not die when something signals.
 
 - **EOF on `read-line`** (Ctrl-D, or closed input): treat as `/quit`.
-  Print a goodbye line, return from `chat-repl`. Do not error.
+  Print a goodbye line, return from `start-chat`. Do not error.
 - **Empty input** (user just hits Enter): re-prompt. Don't send an
   empty message to the API.
 - **HTTP / API errors** from `send-prompt`: catch, print the
@@ -212,36 +212,26 @@ posture, is not optional.
 
 ## 8. Decisions for you to make (with my lean)
 
-- **D1 — Naming collision with `chat`.** Resolved: `chat-repl` is the
-  entry point; `chat` stays the Layer-0 one-shot. The existing
-  `chat` contract and test remain as-is. (This resolves the "what
-  does `chat` become?" open question in `docs/DESIGN.md` — move it to
-  `docs/DECISION_LOG.md` once the spec lands.)
+- **D1 — Naming collision with `chat`.** Resolved: `start-chat` is
+  the entry point; `chat` stays the Layer-0 one-shot. The name is a
+  verb (`start-` prefix) because the function takes over the thread —
+  it blocks on `read-line` until quit. The existing `chat` contract
+  and test remain as-is. (This resolves the "what does `chat` become?"
+  open question in `docs/DESIGN.md` — move it to `docs/DECISION_LOG.md`
+  once the spec lands.)
 
-- **D2 — Timestamp library.** Built-in `get-decoded-time` (no new dep)
-  vs `local-time` (mature, formats nicely, timezone-aware). For #1,
-  `get-decoded-time` + a small formatter is fine and avoids a dep. If
-  you anticipate timezone handling or richer formatting soon,
-  `local-time` is the standard choice.
-  **Lean:** built-in for now; add `local-time` only when it earns its
-  keep. Reference-impl minimalism.
+- **D2 — Timestamp library.** Resolved: built-in `get-decoded-time`,
+  no new dependency. Reference-impl minimalism; add `local-time` only
+  if/when timezone handling or richer formatting earns its keep.
 
-- **D3 — Timestamp format.** `HH:MM:SS` (in-session, my lean) vs
-  ISO-8601 (loggable, replayable). If you want REPL output to double
-  as a session log, ISO-8601 is more honest. Trade-off is readability.
-  **Lean:** `HH:MM:SS` in the live renderer; if/when we add a session
-  log file, that's where ISO-8601 goes. Different audiences, different
-  formats.
+- **D3 — Timestamp format.** Resolved: `HH:MM:SS` (in-session
+  display). If/when we add a session log file, that's where
+  ISO-8601 goes — different audience, different format.
 
-- **D4 — Where commands live.** A `cond` inline in the loop, or a
-  small command table (alist of `"/cmd" . handler-fn`)? For #1 with
-  one command, `cond` is fine. But a table is barely more code and
-  makes `/help`, `/clear`, `/history` (#2) trivial to add.
-  **Lean:** small command table. It's scaffolding-scale and it pays
-  off the moment #2 wants `/history`. If you'd rather start with
-  `cond` and extract the table when the second command appears, that's
-  also fine — just don't design the loop in a way that hardcodes
-  `/quit`.
+- **D4 — Where commands live.** Resolved: a small command table
+  (alist of `"/cmd" . handler-fn`). It's barely more code than a
+  `cond` and pays off the moment #2 wants `/history` or #3 wants
+  `/tools` — both plug in as a new entry, no loop surgery.
 
 ## 9. Testing strategy
 
@@ -270,7 +260,7 @@ table. Both are mine to write if you want.
 
 #1 is done when:
 
-1. `(chat-repl)` drops into a prompt; typing a message + Enter
+1. `(start-chat)` drops into a prompt; typing a message + Enter
    produces an agent response with author label and timestamp;
    subsequent turns work.
 2. `/quit` exits cleanly, printing a goodbye line.
