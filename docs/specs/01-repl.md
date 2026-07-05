@@ -1,8 +1,8 @@
 # Spec: Issue #1 — Minimal REPL Shell
 
-**Status:** Draft for review by the implementer
-**Scope:** Scaffolding-scale. Builds on Layer 0 (no conversation threading yet — that's #2).
-**Author:** Architect → Implementer
+**Status:** Draft for review by the implementer<br/>
+**Scope:** Scaffolding-scale. Builds on Layer 0 (no conversation threading yet — that's #2).<br/>
+**Author:** Architect → Implementer<br/>
 
 ## 1. Goal
 
@@ -32,12 +32,12 @@ dispatch loop) slot in without rewriting it.
 
 ## 3. Public interface
 
-One entry point: `chat-repl`.
+One entry point: `start-chat`.
 
 ```lisp
-(chat-repl)                         ; enter the REPL loop; returns on
+(start-chat)                         ; enter the REPL loop; returns on
                                     ;   /quit or EOF
-(chat-repl :prompt "you> ")         ; optional, customize the user
+(start-chat :prompt "you> ")         ; optional, customize the user
                                     ;   prompt string
 ```
 
@@ -54,7 +54,7 @@ loop:
     dispatch to command handler; if it's /quit, exit loop
     otherwise continue loop
   else:
-    record user message timestamp (internally — not rendered live, see §5)
+    render the user message → printed line (see §5)
     send-and-extract → assistant message hash table
       (wrap in error handler, see §7)
     render the assistant message → printed line
@@ -63,10 +63,14 @@ loop:
 
 Key points:
 
-- **Bare prompt, no timestamp on the prompt line.** The user's own
-  message is *not* re-rendered after they hit Enter (avoids double
-  echo). The user message is timestamped internally so #2 can store it
-  with a timestamp when conversation threading lands. Rationale in §5.
+- **Both messages render in the live loop.** The user's typed text
+  stays visible on the prompt line after Enter (unavoidable with plain
+  `read-line`), and `render-message` prints a timestamped `user [...]`
+  line below it. That's a mild double-print — the stale typed text
+  plus the render — and we accept it for #1. It's the common shape for
+  chat CLIs and the simplest honest transcript. (Clearing the typed
+  line via ANSI escapes is a later polish; not worth the terminal
+  assumption at this stage.)
 - **The send-and-extract step returns the assistant message hash
   table, not a preformatted string.** This is important and is the
   reason for the small refactor in §6.
@@ -83,7 +87,7 @@ two-case formatter.
 The assistant (and, later, any stored message) renders as:
 
 ```
-agent [HH:MM:SS] content
+[HH:MM:SS] <agent>: content
 ```
 
 - Author label left as a parameter (`"agent"`, later maybe a
@@ -112,19 +116,19 @@ Recommend the `case` form. The principle from `docs/DESIGN.md` applies:
 lean on CLOS only when it earns its keep. A case over two string
 roles doesn't earn a generic function yet.
 
-### Why the user message isn't rendered live
+### The double-print, acknowledged
 
-If we render the user's typed text a second time (with timestamp)
-right after they hit Enter, the live loop double-prints every input —
-annoying in any REPL. Instead, the prompt *is* the user's live
-rendering, and `render-message` exists for the *stored* case (history
-replay, session resume — both #2 and later). When #2 lands, a
-`/history` or session-resume path will call `render-message` for
-both roles and timestamps will appear. For #1, only the assistant side
-calls `render-message` in the live loop.
-
-If you disagree and want symmetric live rendering, that's a valid call
-— just be aware of the double-echo. Flag it either way.
+With plain `read-line`, the user's typed text stays visible on the
+prompt line after Enter is pressed — the terminal doesn't clear it.
+`render-message` then prints a timestamped `user [...]` line beneath
+it, so the live transcript shows the user's message twice: once as
+stale typed text, once as the rendered line. We accept this for #1.
+It's the common shape for chat CLIs, the transcript stays honest, and
+avoiding it cleanly requires either ANSI escapes (a terminal
+assumption, deferred) or not rendering the user message live (which
+loses the timestamp on the user side). When #2 lands, `render-message`
+for the user role gets called from both the live loop *and* `/history`
+/ session-resume paths, with no special-casing.
 
 ## 6. Suggested component breakdown
 
@@ -134,7 +138,7 @@ Three pieces, all small:
 |-------|----------------|
 | **`send-and-extract` (or similar)** | The Layer-0 send pipeline minus the formatting. Takes a prompt string, returns the assistant **message hash table**. This is a refactor of the existing `chat` — see below. |
 | **`render-message`** | message hash table + author label → formatted string (or direct `format` to a stream). The extension point. |
-| **`chat-repl` (the loop)** | `read-line` + command dispatch + call `send-and-extract` + call `render-message`. |
+| **`start-chat` (the loop)** | `read-line` + command dispatch + call `send-and-extract` + call `render-message`. |
 
 ### The `chat` refactor (important)
 
@@ -181,7 +185,7 @@ This is where `docs/VISION.md`'s "image robustness" commitment starts
 biting. The REPL must not die when something signals.
 
 - **EOF on `read-line`** (Ctrl-D, or closed input): treat as `/quit`.
-  Print a goodbye line, return from `chat-repl`. Do not error.
+  Print a goodbye line, return from `start-chat`. Do not error.
 - **Empty input** (user just hits Enter): re-prompt. Don't send an
   empty message to the API.
 - **HTTP / API errors** from `send-and-extract`: catch, print the
@@ -204,7 +208,7 @@ posture, is not optional.
 
 ## 8. Decisions for you to make (with my lean)
 
-- **D1 — Naming collision with `chat`.** Resolved: `chat-repl` is the
+- **D1 — Naming collision with `chat`.** Resolved: `start-chat` is the
   entry point; `chat` stays the Layer-0 one-shot. The existing
   `chat` contract and test remain as-is. (This resolves the "what
   does `chat` become?" open question in `docs/DESIGN.md` — move it to
@@ -262,7 +266,7 @@ table. Both are mine to write if you want.
 
 #1 is done when:
 
-1. `(chat-repl)` drops into a prompt; typing a message + Enter
+1. `(start-chat)` drops into a prompt; typing a message + Enter
    produces an agent response with author label and timestamp;
    subsequent turns work.
 2. `/quit` exits cleanly, printing a goodbye line.
