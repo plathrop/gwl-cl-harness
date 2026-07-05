@@ -100,6 +100,26 @@ From a running REPL:
 (asdf:test-system 'gwl-cl-harness/tests)
 ```
 
+## Task Tracking
+
+This repo uses [Chainlink](https://github.com/dollspace-gay/chainlink)
+for issue and session tracking. State lives in `.chainlink/` (a single
+SQLite file, `issues.db`). The Claude Code hooks Chainlink ships were
+removed -- this project is not driven from Claude Code, and the
+strict-mode hook would write into this file, which we don't want.
+
+Core workflow:
+
+```console
+chainlink session start                # begin a work session
+chainlink session work <id>            # set the active issue
+chainlink session action "breadcrumb"  # record context (survives
+                                       #   context compression)
+chainlink session end --notes "..."    # end with handoff notes
+chainlink list                         # open issues
+chainlink create "Title" -p high       # new issue
+chainlink close <id>                   # close when done
+```
 
 ## Current Status
 
