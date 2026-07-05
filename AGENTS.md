@@ -17,6 +17,22 @@ possible surface area, leaning on CL's interactive development style
 - **Streaming**: No. Batch-only for v0.
 - **Build/deps**: ASDF + qlot
 
+## Agent Working Agreement
+
+The human is implementing the main application code themselves, as a
+learning exercise.  When asked a question or for advice:
+
+- **Do not** write full implementations of the main codebase
+  (`src/`, the agent loop, HTTP client, REPL, etc.).  Discuss
+  approaches, sketch small snippets to illustrate a point, point at
+  relevant library functions, but leave the actual code to the human.
+- **Tests and scaffolding are fair game.**  Writing tests, test
+  fixtures, ASDF plumbing, `bin/` scripts, and similar throwaway/
+  support code is welcome.
+- Prefer explaining *why* and *how* over handing over a finished
+  block.  If unsure whether something counts as "main code" or
+  "scaffolding," ask.
+
 ## Architecture
 
 ### Core Loop
@@ -127,13 +143,13 @@ Tests live in the `#:gwl-cl-harness/tests` ASDF system and use FiveAM.
 From the shell:
 
 ```console
-qlot exec ros run -- --eval '(asdf:test-system :gwl-cl-harness/tests)' --quit
+qlot exec sbcl --eval '(asdf:test-system :gwl-cl-harness/tests)' --eval '(quit)'
 ```
 
 Or with the shorter delegation through the main system:
 
 ```console
-qlot exec ros run -- --eval '(asdf:test-system :gwl-cl-harness)' --quit
+qlot exec sbcl --eval '(asdf:test-system :gwl-cl-harness)' --eval '(quit)'
 ```
 
 For concise CI-style output (no SBCL/ASDF chatter, no debugger on failure):

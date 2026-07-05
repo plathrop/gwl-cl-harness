@@ -8,8 +8,10 @@
   :serial t
   :depends-on (#:dexador
                #:com.inuoe.jzon)
-  :components ((:file "package")
-               (:file "gwl-cl-harness"))
+  :components ((:module "src"
+                :serial t
+                :components ((:file "package")
+                            (:file "gwl-cl-harness"))))
   :in-order-to ((test-op (test-op #:gwl-cl-harness/tests))))
 
 (asdf:defsystem #:gwl-cl-harness/tests
