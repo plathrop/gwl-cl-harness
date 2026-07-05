@@ -18,7 +18,7 @@ dispatch loop) slot in without rewriting it.
 ## 2. Non-goals (explicit)
 
 - **No conversation memory.** Each turn is stateless — same as Layer
-  0's `chat`. The REPL calls the send-and-extract primitive fresh each
+  0's `chat`. The REPL calls `send-prompt` fresh each
   turn. Threading is #2.
 - **No line-editing library.** Plain `read-line`. Arrow keys /
   backspace / shift-enter are deferred per `docs/DESIGN.md` open
@@ -32,12 +32,12 @@ dispatch loop) slot in without rewriting it.
 
 ## 3. Public interface
 
-One entry point: `start-chat`.
+One entry point: `chat-repl`.
 
 ```lisp
-(start-chat)                         ; enter the REPL loop; returns on
+(chat-repl)                         ; enter the REPL loop; returns on
                                     ;   /quit or EOF
-(start-chat :prompt "you> ")         ; optional, customize the user
+(chat-repl :prompt "you> ")         ; optional, customize the user
                                     ;   prompt string
 ```
 
@@ -55,7 +55,7 @@ loop:
     otherwise continue loop
   else:
     render the user message → printed line (see §5)
-    send-and-extract → assistant message hash table
+    send-prompt → assistant message hash table
       (wrap in error handler, see §7)
     render the assistant message → printed line
     continue loop
@@ -71,7 +71,7 @@ Key points:
   chat CLIs and the simplest honest transcript. (Clearing the typed
   line via ANSI escapes is a later polish; not worth the terminal
   assumption at this stage.)
-- **The send-and-extract step returns the assistant message hash
+- **The send-prompt step returns the assistant message hash
   table, not a preformatted string.** This is important and is the
   reason for the small refactor in §6.
 - **One turn = one read-line.** Multi-line input is a non-goal for #1.
@@ -132,50 +132,54 @@ for the user role gets called from both the live loop *and* `/history`
 
 ## 6. Suggested component breakdown
 
-Three pieces, all small:
+Four pieces, all small:
 
 | Piece | Responsibility |
 |-------|----------------|
-| **`send-and-extract` (or similar)** | The Layer-0 send pipeline minus the formatting. Takes a prompt string, returns the assistant **message hash table**. This is a refactor of the existing `chat` — see below. |
-| **`render-message`** | message hash table + author label → formatted string (or direct `format` to a stream). The extension point. |
-| **`start-chat` (the loop)** | `read-line` + command dispatch + call `send-and-extract` + call `render-message`. |
+| **`send-prompt`** | The backend boundary. Takes a prompt string (for #1; a conversation in #2), returns the assistant **message hash table**. The wire envelope (request JSON, response JSON, HTTP, auth) is private to this function and never crosses the boundary. This is a refactor of the existing `chat` — see below. |
+| **`message-role` / `message-content`** | Thin accessors over a message hash table. Named home for the "malformed message" validation currently inline in `chat`. |
+| **`render-message`** | message hash table + author label → formatted string. The extension point (§5). Takes a *message*, not a response — so it can later render `tool` and image-mutation messages that are constructed in-image, not returned by the API. |
+| **`chat-repl` (the loop)** | `read-line` + command dispatch + call `send-prompt` + call `render-message`. |
 
 ### The `chat` refactor (important)
 
 The existing `chat` does five things: build message → build request →
 call `*chat-request-function*` → extract message → format
-`"role: content"`. The formatting step is the renderer's job, and the
-REPL needs the *message* (not a preformatted string) so it can render
-with timestamp + author.
+`"role: content"`. The formatting step is the renderer's job, and
+the REPL needs the *message* (not a preformatted string) so it can
+render with timestamp + author.
 
-Two options, your call:
+Split `chat` into `send-prompt` (returns the assistant message hash
+table; the response envelope and `response-message` become private
+to `send-prompt`) and keep `chat` as a thin wrapper that calls
+`send-prompt` and applies the existing `"role: content"` formatting
+via `message-role` / `message-content`. The existing
+`chat-calls-request-function-and-returns-content` test should
+continue to pass after the refactor — that's a good check you did it
+right.
 
-- **(A) Refactor — recommended.** Split `chat` into `send-and-extract`
-  (returns the message hash table) and keep `chat` as a thin wrapper
-  that calls `send-and-extract` and applies the existing
-  `"role: content"` formatting. The REPL calls `send-and-extract`
-  directly and renders via `render-message`. Rendering lives in
-  exactly one place (`render-message`); `chat`'s old formatting
-  becomes a convenience for one-shot callers (and the existing test
-  keeps passing).
-- **(B) Don't refactor.** The REPL calls `chat`, gets the
-  `"role: content"` string, and either prints it with a prepended
-  timestamp or re-parses it. Cheaper now, but the format string
-  becomes the de facto renderer contract, and #3 (tool calls) will
-  force the refactor anyway.
+### The backend seam (why `send-prompt` returns a message, not a response)
 
-I recommend (A). It's a tiny change to main code, it directly enacts
-the "separate loop from rendering" principle in `docs/DESIGN.md`, and
-it stops the format string from leaking into the renderer's contract.
-The existing `chat-calls-request-function-and-returns-content` test
-should continue to pass after the refactor — that's a good check you
-did it right.
+`send-prompt` is the boundary between the harness and the inference
+backend. Its contract is **messages in, message out** — the wire
+envelope (request/response JSON, headers, provider quirks) is
+private to it. This is deliberate: it means swapping backends
+(OpenRouter → Anthropic → a local llama.cpp server) is a local change
+to one function, not a refactor of every caller. Every caller — the
+REPL loop, the future agent loop in #3 — speaks only messages.
+
+This is the pattern that makes "reference implementation people can
+swap backends on" cheap later. It is *not* a backend abstraction
+(defgeneric on a backend object, a `*backend*` variable) — that earns
+its keep only when a second backend exists. For now, one function,
+returning canonical domain objects, is the seam. See the "backend
+boundaries" design principle in `docs/DESIGN.md`.
 
 ### File organization
 
 A new `src/repl.lisp` is the natural home for the loop and
 `render-message`. Add it to the `:module "src"` component in
-`gwl-cl-harness.asd` after `gwl-cl-harness`. The `send-and-extract`
+`gwl-cl-harness.asd` after `gwl-cl-harness`. The `send-prompt`
 refactor lives in `src/gwl-cl-harness.lisp` (where `chat` is now) and
 exports it. Update `package.lisp` exports accordingly.
 
@@ -185,10 +189,10 @@ This is where `docs/VISION.md`'s "image robustness" commitment starts
 biting. The REPL must not die when something signals.
 
 - **EOF on `read-line`** (Ctrl-D, or closed input): treat as `/quit`.
-  Print a goodbye line, return from `start-chat`. Do not error.
+  Print a goodbye line, return from `chat-repl`. Do not error.
 - **Empty input** (user just hits Enter): re-prompt. Don't send an
   empty message to the API.
-- **HTTP / API errors** from `send-and-extract`: catch, print the
+- **HTTP / API errors** from `send-prompt`: catch, print the
   condition to `*error-output*` in a readable form (e.g.
   `"[error] <condition text>"`), and **continue the loop**. Do not
   propagate, do not quit. The user should be able to retry the next
@@ -201,14 +205,14 @@ biting. The REPL must not die when something signals.
   build a timeout; that's a separate piece of work.
 
 Use a single `handler-case` (or `handler-bind`) around the
-send-and-extract + render steps. Catch `error` broadly for #1; we can
+send-prompt + render steps. Catch `error` broadly for #1; we can
 narrow later. This is the honest version of "the image survives the
 agent doing something that signals" — which, under the no-guardrails
 posture, is not optional.
 
 ## 8. Decisions for you to make (with my lean)
 
-- **D1 — Naming collision with `chat`.** Resolved: `start-chat` is the
+- **D1 — Naming collision with `chat`.** Resolved: `chat-repl` is the
   entry point; `chat` stays the Layer-0 one-shot. The existing
   `chat` contract and test remain as-is. (This resolves the "what
   does `chat` become?" open question in `docs/DESIGN.md` — move it to
@@ -256,17 +260,17 @@ The loop is integration-level and not worth automating for #1
   the loop with a stream of inputs and checking it returns /
   continues. This borders on integration but is small.
 
-`send-and-extract` already has the `chat` test covering the
+`send-prompt` already has the `chat` test covering the
 request-function indirection; after the refactor, that test should
 still pass (it asserts the `"role: content"` contract on `chat`), and
-a new test can assert `send-and-extract` returns the message hash
+a new test can assert `send-prompt` returns the message hash
 table. Both are mine to write if you want.
 
 ## 10. Acceptance criteria
 
 #1 is done when:
 
-1. `(start-chat)` drops into a prompt; typing a message + Enter
+1. `(chat-repl)` drops into a prompt; typing a message + Enter
    produces an agent response with author label and timestamp;
    subsequent turns work.
 2. `/quit` exits cleanly, printing a goodbye line.
@@ -275,29 +279,45 @@ table. Both are mine to write if you want.
    and the loop continues — verified by pointing
    `*chat-request-function*` at a handler that signals.
 5. Empty input is re-prompted, not sent.
-6. The `chat` refactor (option A) leaves the existing `chat` test
-   green.
+6. The `chat` refactor leaves the existing `chat` test green
+   (`send-prompt` returns a message; `chat` wraps it with the
+   `"role: content"` formatting).
 7. `./bin/run-tests` is green, and the new tests from §9 pass.
 8. The renderer is a single function with a role-dispatch extension
    point — not inline formatting in the loop.
 
 ## 11. Forward-compatibility notes (how this sets up #2–#4)
 
-- **#2 (conversation threading):** the loop's "record user message
-  timestamp internally" step becomes "append to the conversation." The
-  `send-and-extract` call will change to "send the whole conversation"
-  instead of "send one message." Design `send-and-extract` so its
-  argument is "the message(s) to send" — for #1 that's a single user
-  message, but don't bake "single message" so deeply that #2 has to
-  rewrite the call. A (list message) or (vector message) argument is
-  fine; a bare string argument is not.
-- **#3 (tool dispatch):** the agent loop will live *between*
-  send-and-extract and render-message — send, check for tool_calls,
-  dispatch, append, repeat. The REPL loop stays the outer shell. Keep
-  the REPL's inner step as "do one agent turn" (a function), so #3 can
-  replace "one turn" with "the agent loop" without touching the
-  REPL's I/O.
+- **#2 (conversation threading):** the loop's "render the user
+  message" step becomes "append the user message to the conversation,
+  then render." `send-prompt`'s argument changes from a single prompt
+  string to a conversation (list of messages); its return contract
+  (assistant message) does not. Design `send-prompt` so the argument
+  shape can widen without changing the return shape — for #1 it takes
+  a string, for #2 a conversation, in both cases it returns a message.
+- **#3 (tool dispatch):** the agent loop lives *between* `send-prompt`
+  and `render-message` — send, inspect the returned message for
+  `tool_calls`, dispatch, append, repeat. The REPL loop stays the
+  outer shell. Keep the REPL's inner step as "do one agent turn" (a
+  function), so #3 can replace "one turn" with "the agent loop"
+  without touching the REPL's I/O. `tool_calls` is part of the
+  *message* shape (`choices[0].message.tool_calls` in OpenAI's
+  envelope), not the response envelope — so `send-prompt` returning a
+  message is consistent with what #3 needs.
 - **#4 (eval-in-image):** the renderer's role-dispatch will gain
-  `tool` and image-mutation cases. That's the extension point in §5.
+  `tool` and image-mutation cases. That's the extension point in §5,
+  and it works precisely because `render-message` takes a message, not
+  a response — tool and image-mutation messages are constructed
+  in-image, not returned by the API.
+- **Backend swap (future):** replacing OpenRouter with another backend
+  is a local change to `send-prompt`. The loop never sees the wire
+  envelope. When we eventually define our own message type (rather than
+  the OpenAI-shape hash table), `send-prompt`'s translation layer
+  absorbs the change; callers keep speaking "message." Known future
+  need not yet handled: **usage metadata** (token counts). When we
+  need it, extend `send-prompt` to return `(values message
+  usage-metadata)` — a backward-compatible widening. Do *not* widen
+  the return to the raw response envelope in order to get at usage;
+  that would perforate the seam.
 - **Slash command table (D4):** `/history` (#2) and `/tools` (#3)
   will plug in here.

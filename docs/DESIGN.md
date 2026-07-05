@@ -50,6 +50,26 @@ An agent is fundamentally a loop:
   Layer-0 placeholder that conflates them; Layer 1 is where they
   fork. Design the renderer so it can later render tool calls, tool
   results, and image mutations, not just two chat roles.
+- **Backend boundaries return canonical domain objects, not wire
+  envelopes.** The function that talks to an external service returns
+  objects in the harness's own shape (messages, conversations); the
+  wire envelope (request JSON, response JSON, headers, provider quirks)
+  is private to that function and never crosses the boundary. This
+  makes swapping the backend (OpenRouter -> Anthropic -> a local
+  server) a local change to one function, not a refactor of every
+  caller. Today, `send-prompt` is that boundary: messages in, message
+  out. A backend abstraction (defgeneric on a backend object, a
+  `*backend*` variable) earns its keep only when a second backend
+  exists; don't build it speculatively.
+- **Define our own message type only when it earns its keep.** For
+  now, messages are hash tables in the OpenAI chat-completions shape,
+  which is the de facto standard and what jzon hands us. Adopting that
+  shape gets us moving without a bespoke message design. Future needs
+  (timestamps on messages, author labels beyond role, provenance,
+  message ids for branching) will likely justify a real message type;
+  when that happens, `send-prompt`'s translation layer absorbs the
+  change and callers keep speaking "message." The seam is what makes
+  that a local change later.
 
 ## Build plan (layers)
 
