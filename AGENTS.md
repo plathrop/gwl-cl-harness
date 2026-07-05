@@ -103,10 +103,13 @@ From a running REPL:
 ## Task Tracking
 
 This repo uses [Chainlink](https://github.com/dollspace-gay/chainlink)
-for issue and session tracking. State lives in `.chainlink/` (a single
-SQLite file, `issues.db`). The Claude Code hooks Chainlink ships were
-removed -- this project is not driven from Claude Code, and the
-strict-mode hook would write into this file, which we don't want.
+for issue and session tracking only. State lives in `.chainlink/` (a
+single SQLite file, `issues.db`). Chainlink's context-injection
+machinery (`.claude/` hooks, `.mcp.json`, `.chainlink/rules/`,
+`hook-config.json`) was removed -- we use it purely as a tracker and
+for session/breadcrumb memory across context boundaries, not for
+prompt injection. Coding conventions live in AGENTS.md and
+`docs/DESIGN.md`, managed by hand.
 
 Core workflow:
 
