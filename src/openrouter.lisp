@@ -31,6 +31,10 @@ Intended for use in testing.")
 ;; Responses ;;
 ;;;;;;;;;;;;;;;
 
+;; TODO: We currently don't do anything with the `created` field of
+;; the response (a unix timestamp). Can/should we use this as the
+;; timestamp for message rendering?
+
 (defun response-id (response)
   "Extracts the response id of RESPONSE.
 
