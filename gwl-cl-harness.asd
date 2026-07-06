@@ -30,7 +30,8 @@
                        :serial t
                        :components ((:file "package")
                                     (:file "core")
-                                    (:file "openrouter"))))
+                                    (:file "openrouter")
+                                    (:file "repl"))))
  :perform (test-op (op c)
                    (uiop:symbol-call :fiveam '#:run!
                                      (uiop:find-symbol* '#:harness-suite :gwl-cl-harness/tests))))
