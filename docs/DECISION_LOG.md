@@ -186,3 +186,78 @@ reconciliation* (DESIGN.md) -- with no gating, the agent can drift the
 running image arbitrarily far from on-disk source, and that becomes
 the user's problem to think about (likely via save-image workflows
 or a mutation log), not something the harness prevents.
+
+---
+
+## 2026-07-05 -- Backend boundaries return canonical domain objects
+
+**Decision.** The function that talks to an external service
+returns objects in the harness's own shape (messages, conversations),
+not the wire envelope of the service it talked to. The wire envelope
+(request JSON, response JSON, headers, provider quirks) is private to
+that function and never crosses the boundary.
+
+**Status.** Accepted.
+
+**Rationale.** This is what makes swapping the backend (OpenRouter ->
+Anthropic -> a local server) a local change to one function rather than
+a refactor of every caller. If the boundary function returns the raw
+response, every caller -- the REPL loop, the future agent loop in #3,
+anything built on top of the harness -- has to know the response
+shape, and a backend swap forces a rewrite of all of them. Returning
+a canonical domain object means callers speak only the harness's
+shape; the backend is a private detail.
+
+Concretely: `send-prompt` (in `src/openrouter.lisp`) takes a prompt
+string (for #1; a conversation in #2) and returns the assistant
+*message* hash table. `response-message` and the rest of the
+response-envelope accessors are internal helpers of `send-prompt`,
+not called by the loop. The OpenAI/OpenRouter message shape is
+adopted as the canonical message shape for now (de facto standard,
+what jzon hands us); a future harness-defined message type would be
+absorbed by `send-prompt`'s translation layer, not by callers.
+
+**Scope.** This is a principle, not a backend abstraction. It does
+*not* mandate a `defgeneric` on a backend object or a `*backend*`
+variable -- those earn their keep only when a second backend exists.
+For now, one function returning canonical objects is the seam. The
+principle generalizes to any external-service boundary in the harness.
+
+**Known future need.** Usage metadata (token counts, etc.) is a real
+future requirement that lives on the response envelope, not the
+message. When needed, extend `send-prompt` to return `(values message
+usage-metadata)` -- a backward-compatible widening -- rather than
+widening the return to the raw response envelope. The latter would
+perforate the seam.
+
+---
+
+## 2026-07-05 -- `chat` becomes `send-prompt`; REPL entry point is
+`start-chat`
+
+**Decision.** The Layer-0 `chat` function is removed. Its send
+pipeline becomes `send-prompt` (returning the assistant message, per
+the backend-boundary decision above); its `"role: content"`
+formatting becomes the renderer's job (to be written in `src/repl.lisp`
+for #1). The interactive REPL entry point is `start-chat`.
+
+**Status.** Accepted.
+
+**Rationale.** `chat` was explicitly a Layer-0 placeholder that
+conflated the send pipeline with rendering (recorded as a TODO in the
+source and in the Layer-0-validated decision above). The split
+enacts the "separate the loop from rendering" principle in
+`docs/DESIGN.md`. `chat`'s old contract (string in, formatted string
+out) is preserved temporarily by the existing test until the #1 test
+rewrite; that test now asserts `send-prompt` returns a message hash
+table.
+
+**On the name `start-chat`.** The `start-` prefix is a verb,
+matching CL convention for entry points that take over the thread
+(`start-server`, `start-app`): `start-chat` blocks on `read-line`
+until `/quit`. Considered `chat-repl` (noun); rejected because the
+function's defining property is the action of entering the loop, not
+the identity of being a REPL.
+
+**Resolves.** The "what does `chat` become?" open question in
+`docs/DESIGN.md`.

@@ -150,10 +150,6 @@ point they move to DECISION_LOG.md.
 - **Conversation persistence.** Does the conversation live only in
   the image (lost on restart), or is it serialized? If serialized,
   where, and in what format?
-- **What does `chat` become?** It's currently a Layer-0 placeholder.
-  Options: keep it as a one-shot convenience; have a new `run-agent`
-  / `agent-loop` own the multi-turn case; let the REPL wrap one of
-  them. Names not final; the separation is the real decision.
 - **`make-message` extension for tool messages.** The `tool` role has
   a different shape (`{role:"tool", tool_call_id, content}`) than
   `make-message` currently produces. Extend `make-message` or add a
