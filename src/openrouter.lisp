@@ -68,12 +68,21 @@ response. Returns nil if RESPONSE is null."
 ;;;;;;;;;;;;;;;
 
 (defun send-prompt (prompt)
-  "Sends PROMPT and returns the assistant MESSAGE (a hash table).
+  "Sends a single  PROMPT and returns the assistant MESSAGE (a hash table).
 
 The wire response envelope is private to this function."
   (check-type prompt string)
   (let* ((message (make-message :role "user" :content prompt))
-         (messages (vector message))
+         (messages (list message))
          (request (build-request messages))
+         (response (funcall *api-request-function* request)))
+    (response-message response)))
+
+(defun send-messages (messages)
+  "Send a list of MESSAGES all at once to the API.
+
+This is how we build up a context for a full conversation."
+  (check-type messages list)
+  (let* ((request (build-request messages))
          (response (funcall *api-request-function* request)))
     (response-message response)))

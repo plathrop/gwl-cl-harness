@@ -56,20 +56,6 @@ own Quicklisp/ASDF setup and causes duplicate UIOP loads.
   (add-to-list 'sly-lisp-implementations '(qlot ("qlot" "exec" "sbcl"))))
 ```
 
-### .sbclrc
-
-The system-wide `~/.sbclrc` guards Quicklisp loading so it is skipped
-under qlot (which manages its own Quicklisp environment):
-
-```lisp
-#-quicklisp
-(unless (sb-ext:posix-getenv "QLOT_HOME")
-  (let ((quicklisp-init (merge-pathnames "quicklisp/setup.lisp"
-                                         (user-homedir-pathname))))
-    (when (probe-file quicklisp-init)
-      (load quicklisp-init))))
-```
-
 ## Running Tests
 
 Tests live in the `#:gwl-cl-harness/tests` ASDF system and use FiveAM.

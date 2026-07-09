@@ -8,7 +8,8 @@
  :version "0.0.1"
  :serial t
  :depends-on (#:dexador
-              #:com.inuoe.jzon)
+              #:com.inuoe.jzon
+              #:local-time)
  :components ((:module "src"
                        :serial t
                        :components ((:file "package")

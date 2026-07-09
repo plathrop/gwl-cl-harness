@@ -3,4 +3,5 @@
 (defpackage #:gwl-cl-harness/tests
   (:use #:cl
         #:fiveam
-        #:gwl-cl-harness))
+        #:gwl-cl-harness)
+  (:local-nicknames (#:time #:local-time)))
